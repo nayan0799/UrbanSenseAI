@@ -1,0 +1,607 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>AI Smart Bus | Dashboard</title>
+
+    <link rel="stylesheet" href="style.css">
+    <link
+        rel="stylesheet"
+        href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    >
+</head>
+
+<body>
+
+<div class="app">
+
+    <!-- SIDEBAR -->
+
+    <aside class="sidebar">
+
+        <div class="brand">
+            <div class="brand-icon">🚌</div>
+            AI Smart Bus
+        </div>
+
+        <nav class="nav">
+
+            <a data-page="dashboard" href="index.html">
+                📊 Dashboard
+            </a>
+
+            <a data-page="incidents" href="incidents.html">
+                🚨 Incidents
+            </a>
+
+            <a data-page="bus-gps" href="live_bus_gps.html">
+                🚌 Live Bus GPS
+            </a>
+
+            <a data-page="incident-locations" href="incident_locations.html">
+                📍 Incident Locations
+            </a>
+
+            <a data-page="buses" href="buses.html">
+                🚌 Bus Monitoring
+            </a>
+
+            <a data-page="reports" href="reports.html">
+                📈 Reports
+            </a>
+
+        </nav>
+
+    </aside>
+
+    <!-- MAIN CONTENT -->
+
+    <main class="main">
+
+        <!-- HEADER -->
+
+        <div class="top">
+
+            <div>
+                <h1>Operations Dashboard</h1>
+
+                <div class="muted">
+                    Real-time urban intelligence from connected buses
+                </div>
+            </div>
+
+            <div>
+                <span class="live">● LIVE</span>
+
+                <button
+                    class="btn secondary"
+                    onclick="refreshDashboard()"
+                >
+                    ↻ Refresh
+                </button>
+            </div>
+
+        </div>
+
+        <!-- STATISTICS -->
+
+        <section class="cards">
+
+            <div class="card">
+                <div class="stat-label">Active Buses</div>
+                <div class="stat" id="active">0</div>
+            </div>
+
+            <div class="card">
+                <div class="stat-label">Total Buses</div>
+                <div class="stat" id="buses">0</div>
+            </div>
+
+            <div class="card">
+                <div class="stat-label">Today's Incidents</div>
+                <div class="stat" id="today">0</div>
+            </div>
+
+            <div class="card">
+                <div class="stat-label">Open Incidents</div>
+                <div class="stat" id="open">0</div>
+            </div>
+
+        </section>
+
+        <!-- MAP AND DETECTION SUMMARY -->
+
+        <div class="grid2">
+
+            <section class="card">
+
+                <div class="section-title">
+
+                    <h2>Live Incident & Bus Map</h2>
+
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+
+                        <a
+                            class="btn secondary"
+                            href="live_bus_gps.html"
+                        >
+                            🚌 Live Bus GPS
+                        </a>
+
+                        <a
+                            class="btn secondary"
+                            href="incident_locations.html"
+                        >
+                            🚨 Incident Locations
+                        </a>
+
+                    </div>
+
+                </div>
+
+                <div id="map" class="map"></div>
+
+            </section>
+
+            <section class="card">
+
+                <div class="section-title">
+
+                    <h2>Detection Summary</h2>
+
+                    <a class="btn secondary" href="reports.html">
+                        View reports
+                    </a>
+
+                </div>
+
+                <div id="summary"></div>
+
+            </section>
+
+        </div>
+
+        <!-- RECENT DETECTIONS -->
+
+        <section class="card" style="margin-top:18px">
+
+            <div class="section-title">
+
+                <h2>Recent Detections</h2>
+
+                <a href="incidents.html">
+                    View all →
+                </a>
+
+            </div>
+
+            <div id="recent" class="table-wrap"></div>
+
+        </section>
+
+    </main>
+
+</div>
+
+<!-- SCRIPTS -->
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script src="app.js?v=20261130-2"></script>
+
+<script>
+
+// ==================================================
+// NAVIGATION
+// ==================================================
+
+nav('dashboard');
+
+
+// ==================================================
+// MAP INITIALIZATION
+// ==================================================
+
+const map = L.map('map').setView(
+    [23.83, 91.28],
+    12
+);
+
+L.tileLayer(
+    'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    {
+        attribution: '© OpenStreetMap'
+    }
+).addTo(map);
+
+
+// ==================================================
+// SEPARATE MARKER LAYERS
+// ==================================================
+
+const incidentLayer = L.layerGroup().addTo(map);
+
+const busLayer = L.layerGroup().addTo(map);
+
+
+// ==================================================
+// REFRESH CONTROL
+// ==================================================
+
+let dashboardLoading = false;
+
+
+// ==================================================
+// BUS STATUS
+// ==================================================
+
+function isBusOnline(recordedAt) {
+
+    if (!recordedAt) return false;
+
+    const timestamp = new Date(recordedAt).getTime();
+
+    if (!Number.isFinite(timestamp)) return false;
+
+    const age = (Date.now() - timestamp) / 1000;
+
+    return age >= 0 && age <= 30;
+
+}
+
+
+// ==================================================
+// BUS MARKER
+// ==================================================
+
+function createDashboardBusMarker(bus, gps) {
+
+    const latitude = Number(gps.latitude);
+
+    const longitude = Number(gps.longitude);
+
+    if (
+        !Number.isFinite(latitude) ||
+        !Number.isFinite(longitude) ||
+        latitude < -90 ||
+        latitude > 90 ||
+        longitude < -180 ||
+        longitude > 180
+    ) {
+        return;
+    }
+
+    const online = isBusOnline(gps.recorded_at);
+
+    const gpsAge = Math.max(
+        0,
+        (Date.now() - new Date(gps.recorded_at).getTime()) / 1000
+    );
+
+    const marker = L.marker(
+        [latitude, longitude],
+        {
+            title: bus.bus_number
+        }
+    );
+
+    marker.bindPopup(`
+        <b>🚌 ${esc(bus.bus_number)}</b><br>
+        Bus name: ${esc(bus.bus_name || '—')}<br>
+        Status: ${online ? '🟢 LIVE' : '🔴 OFFLINE'}<br>
+        Latitude: ${latitude.toFixed(6)}<br>
+        Longitude: ${longitude.toFixed(6)}<br>
+        GPS age: ${gpsAge.toFixed(1)} seconds
+    `);
+
+    marker.addTo(busLayer);
+
+}
+
+
+// ==================================================
+// INCIDENT MARKERS
+// ==================================================
+
+function loadIncidentMarkers(incidents) {
+
+    incidentLayer.clearLayers();
+
+    incidents.forEach(incident => {
+
+        if (
+            incident.latitude == null ||
+            incident.longitude == null
+        ) {
+            return;
+        }
+
+        const latitude = Number(incident.latitude);
+
+        const longitude = Number(incident.longitude);
+
+        if (
+            !Number.isFinite(latitude) ||
+            !Number.isFinite(longitude) ||
+            latitude < -90 ||
+            latitude > 90 ||
+            longitude < -180 ||
+            longitude > 180
+        ) {
+            return;
+        }
+
+        L.marker([latitude, longitude])
+            .addTo(incidentLayer)
+            .bindPopup(`
+                <b>🚨 ${esc(typeLabel(incident.type))}</b><br>
+                Bus: ${esc(incident.bus_id || '—')}<br>
+                Time: ${fmt(incident.time)}<br>
+                <a href="incidents.html">
+                    Open incident reports
+                </a>
+            `);
+
+    });
+
+}
+
+
+// ==================================================
+// DETECTION SUMMARY
+// ==================================================
+
+function renderDetectionSummary(stats) {
+
+    const types = [
+        'garbage',
+        'pothole',
+        'road_damage',
+        'laptop',
+        'person'
+    ];
+
+    $('#summary').innerHTML = types.map(type => `
+
+        <div style="
+            display:flex;
+            justify-content:space-between;
+            padding:12px 0;
+            border-bottom:1px solid #eef0f4;
+        ">
+
+            <b>${esc(typeLabel(type))}</b>
+
+            <b>${Number(stats[type] || 0)}</b>
+
+        </div>
+
+    `).join('');
+
+}
+
+
+// ==================================================
+// RECENT DETECTIONS
+// ==================================================
+
+function renderRecentIncidents(incidents) {
+
+    $('#recent').innerHTML = incidents.length
+
+        ? `
+
+            <table class="table">
+
+                <tr>
+                    <th>Photo</th>
+                    <th>Type</th>
+                    <th>Bus</th>
+                    <th>Confidence</th>
+                    <th>Location</th>
+                    <th>Time</th>
+                    <th>Status</th>
+                </tr>
+
+                ${incidents.slice(0, 8).map(i => `
+
+                    <tr>
+
+                        <td>
+                            ${photoLink(i.photo, i.type, i.id)}
+                        </td>
+
+                        <td>
+                            ${esc(typeLabel(i.type))}
+                        </td>
+
+                        <td>
+                            ${esc(i.bus_id)}
+                        </td>
+
+                        <td>
+                            ${
+                                i.confidence == null
+                                    ? '—'
+                                    : (i.confidence * 100).toFixed(1) + '%'
+                            }
+                        </td>
+
+                        <td>
+                            ${
+                                i.latitude != null &&
+                                i.longitude != null
+                                    ? Number(i.latitude).toFixed(5) +
+                                      ', ' +
+                                      Number(i.longitude).toFixed(5)
+                                    : 'Unavailable'
+                            }
+                        </td>
+
+                        <td>
+                            ${esc(fmt(i.time))}
+                        </td>
+
+                        <td>
+
+                            <span class="pill ${
+                                String(i.status).toLowerCase() === 'resolved'
+                                    ? 'resolved'
+                                    : 'open'
+                            }">
+
+                                ${esc(i.status)}
+
+                            </span>
+
+                        </td>
+
+                    </tr>
+
+                `).join('')}
+
+            </table>
+
+        `
+
+        : '<div class="empty">No incidents yet.</div>';
+
+}
+
+
+// ==================================================
+// MAIN DASHBOARD REFRESH
+// ==================================================
+
+async function refreshDashboard() {
+
+    if (dashboardLoading) return;
+
+    dashboardLoading = true;
+
+    try {
+
+        // Fetch incident statistics and incidents from FastAPI.
+        // Fetch buses and GPS records directly from Supabase.
+
+        const [
+            stats,
+            incidents,
+            buses,
+            gpsLocations
+        ] = await Promise.all([
+
+            api('/api/stats'),
+
+            api('/incidents'),
+
+            getRegisteredBuses(),
+
+            getBusGpsLocations(5000)
+
+        ]);
+
+
+        // --------------------------------------------------
+        // SUPABASE BUS DATA
+        // --------------------------------------------------
+
+        const latestGPS = getLatestGpsByBus(gpsLocations);
+
+        let activeBusCount = 0;
+
+        busLayer.clearLayers();
+
+        buses.forEach(bus => {
+
+            const gps = latestGPS.get(bus.id);
+
+            if (!gps) return;
+
+            if (isBusOnline(gps.recorded_at)) {
+                activeBusCount++;
+            }
+
+            createDashboardBusMarker(bus, gps);
+
+        });
+
+
+        // --------------------------------------------------
+        // UPDATE DASHBOARD STATISTICS
+        // --------------------------------------------------
+
+        $('#active').textContent = activeBusCount;
+
+        $('#buses').textContent = buses.length;
+
+        $('#today').textContent = stats.today_incidents || 0;
+
+        $('#open').textContent = stats.open_incidents || 0;
+
+
+        // --------------------------------------------------
+        // DETECTION SUMMARY
+        // --------------------------------------------------
+
+        renderDetectionSummary(stats);
+
+
+        // --------------------------------------------------
+        // RECENT INCIDENTS
+        // --------------------------------------------------
+
+        renderRecentIncidents(incidents);
+
+
+        // --------------------------------------------------
+        // INCIDENT MAP
+        // --------------------------------------------------
+
+        loadIncidentMarkers(incidents);
+
+    } catch (error) {
+
+        console.error(
+            'Dashboard refresh failed:',
+            error
+        );
+
+        $('#summary').innerHTML = `
+            <div class="empty">
+                Dashboard loading error: ${esc(error.message)}
+            </div>
+        `;
+
+    } finally {
+
+        dashboardLoading = false;
+
+    }
+
+}
+
+
+// ==================================================
+// INITIAL LOAD
+// ==================================================
+
+refreshDashboard();
+
+
+// ==================================================
+// AUTOMATIC REFRESH EVERY 5 SECONDS
+// ==================================================
+
+setInterval(
+    refreshDashboard,
+    5000
+);
+
+</script>
+
+</body>
+</html>

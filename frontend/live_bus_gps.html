@@ -1,0 +1,670 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>AI Smart Bus | Live Bus GPS</title>
+
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+    <style>
+        #busMap {
+            height: 650px;
+            width: 100%;
+            border-radius: 12px;
+        }
+
+        .status-box {
+            padding: 14px;
+            background: #f1f5f9;
+            border-radius: 10px;
+            margin-bottom: 14px;
+            font-weight: 600;
+        }
+
+        .online {
+            color: #15803d;
+        }
+
+        .offline {
+            color: #dc2626;
+        }
+
+        .leaflet-popup-content {
+            line-height: 1.6;
+            min-width: 220px;
+        }
+
+        .google-map-link {
+            display: inline-block;
+            margin: 5px 0;
+            color: #2563eb;
+            font-weight: 700;
+            text-decoration: none;
+        }
+
+        .google-map-link:hover {
+            text-decoration: underline;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="app">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+
+        <div class="brand">
+            <div class="brand-icon">🚌</div>
+            AI Smart Bus
+        </div>
+
+        <nav class="nav">
+            <a data-page="dashboard" href="index.html">📊 Dashboard</a>
+            <a data-page="incidents" href="incidents.html">🚨 Incidents</a>
+            <a data-page="bus-gps" href="live_bus_gps.html">🚌 Live Bus GPS</a>
+            <a data-page="incident-locations" href="incident_locations.html">📍 Incident Locations</a>
+            <a data-page="buses" href="buses.html">🚌 Bus Monitoring</a>
+            <a data-page="reports" href="reports.html">📈 Reports</a>
+        </nav>
+
+    </aside>
+
+
+    <!-- MAIN CONTENT -->
+    <main class="main">
+
+        <div class="top">
+
+            <div>
+                <h1>Live Bus GPS</h1>
+
+                <div class="muted">
+                    Real-time GPS tracking of registered buses
+                </div>
+            </div>
+
+            <button class="btn secondary" onclick="refreshBusMap()">
+                ↻ Refresh
+            </button>
+
+        </div>
+
+
+        <!-- STATISTICS -->
+        <section class="cards">
+
+            <div class="card">
+                <div class="stat-label">Total Buses</div>
+                <div class="stat" id="totalBuses">0</div>
+            </div>
+
+            <div class="card">
+                <div class="stat-label">Active Buses</div>
+                <div class="stat" id="activeBuses">0</div>
+            </div>
+
+            <div class="card">
+                <div class="stat-label">Offline Buses</div>
+                <div class="stat" id="offlineBuses">0</div>
+            </div>
+
+            <div class="card">
+                <div class="stat-label">Buses With GPS</div>
+                <div class="stat" id="gpsBuses">0</div>
+            </div>
+
+        </section>
+
+
+        <!-- MAP -->
+        <section class="card">
+
+            <div id="gpsStatus" class="status-box">
+                Connecting to Supabase GPS...
+            </div>
+
+            <div id="busMap"></div>
+
+        </section>
+
+    </main>
+
+</div>
+
+
+<!-- LEAFLET -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<!-- APPLICATION CONFIGURATION -->
+<script src="app.js?v=20261130-1105"></script>
+
+
+<script>
+
+// ==================================================
+// NAVIGATION
+// ==================================================
+
+nav('bus-gps');
+
+
+// ==================================================
+// MAP INITIALIZATION
+// ==================================================
+
+const map = L.map('busMap', {
+    center: [23.8302, 91.2686],
+    zoom: 17,
+    minZoom: 3,
+    maxZoom: 22,
+    zoomControl: true
+});
+
+
+// ==================================================
+// STREET MAP
+// ==================================================
+
+const streetLayer = L.tileLayer(
+    'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    {
+        attribution: '&copy; OpenStreetMap contributors',
+        maxNativeZoom: 19,
+        maxZoom: 22,
+        keepBuffer: 5
+    }
+).addTo(map);
+
+
+// ==================================================
+// ESRI SATELLITE
+// ==================================================
+
+const satelliteLayer = L.tileLayer(
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    {
+        attribution: 'Imagery &copy; Esri',
+        maxNativeZoom: 19,
+        maxZoom: 22,
+        keepBuffer: 6,
+        updateWhenIdle: true
+    }
+);
+
+
+// ==================================================
+// ESRI SATELLITE WITH LABELS
+// Separate tile layer instance
+// ==================================================
+
+const satelliteWithLabels = L.layerGroup([
+
+    L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        {
+            attribution: 'Imagery &copy; Esri',
+            maxNativeZoom: 19,
+            maxZoom: 22,
+            keepBuffer: 6,
+            updateWhenIdle: true
+        }
+    ),
+
+    L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+        {
+            attribution: 'Labels &copy; Esri',
+            maxNativeZoom: 19,
+            maxZoom: 22,
+            opacity: 0.95,
+            keepBuffer: 6
+        }
+    )
+
+]);
+
+
+// ==================================================
+// MAP LAYER SELECTOR
+// ==================================================
+
+L.control.layers(
+
+    {
+        'Street Map': streetLayer,
+        'Esri Satellite': satelliteLayer,
+        'Esri Satellite + Labels': satelliteWithLabels
+    },
+
+    null,
+
+    {
+        collapsed: false,
+        position: 'topright'
+    }
+
+).addTo(map);
+
+
+// ==================================================
+// BUS MARKERS
+// ==================================================
+
+const markers = new Map();
+const circles = new Map();
+
+let loading = false;
+let firstLoad = true;
+
+const ONLINE_SECONDS = 30;
+
+
+// ==================================================
+// BUS ICON
+// ==================================================
+
+function busIcon(online) {
+
+    return L.divIcon({
+
+        className: '',
+
+        html: `
+            <div style="
+                background:${online ? '#16a34a' : '#64748b'};
+                color:white;
+                border:2px solid white;
+                border-radius:50%;
+                width:36px;
+                height:36px;
+                display:flex;
+                align-items:center;
+                justify-content:center;
+                font-size:19px;
+                box-shadow:0 2px 8px #777;
+            ">
+                🚌
+            </div>
+        `,
+
+        iconSize: [36, 36],
+        iconAnchor: [18, 18]
+
+    });
+
+}
+
+
+// ==================================================
+// REFRESH BUS GPS
+// ==================================================
+
+async function refreshBusMap() {
+
+    if (loading) return;
+
+    loading = true;
+
+    try {
+
+        const [buses, locations] = await Promise.all([
+
+            getRegisteredBuses(),
+
+            getBusGpsLocations(5000)
+
+        ]);
+
+        const latest = getLatestGpsByBus(locations);
+
+        let active = 0;
+        let withGps = 0;
+
+        const bounds = [];
+        const registered = new Set();
+
+
+        // ==================================================
+        // PROCESS REGISTERED BUSES
+        // ==================================================
+
+        for (const bus of buses) {
+
+            registered.add(bus.id);
+
+            const gps = latest.get(bus.id);
+
+            if (!gps) {
+
+                if (markers.has(bus.id)) {
+                    map.removeLayer(markers.get(bus.id));
+                    markers.delete(bus.id);
+                }
+
+                if (circles.has(bus.id)) {
+                    map.removeLayer(circles.get(bus.id));
+                    circles.delete(bus.id);
+                }
+
+                continue;
+            }
+
+
+            // GPS COORDINATES
+
+            const lat = Number(gps.latitude);
+            const lng = Number(gps.longitude);
+
+            const timestamp =
+                new Date(gps.recorded_at).getTime();
+
+
+            if (
+                !Number.isFinite(lat) ||
+                !Number.isFinite(lng) ||
+                lat < -90 || lat > 90 ||
+                lng < -180 || lng > 180 ||
+                !Number.isFinite(timestamp)
+            ) {
+                continue;
+            }
+
+
+            withGps++;
+
+
+            // GPS AGE AND ONLINE STATUS
+
+            const age = Math.max(
+                0,
+                (Date.now() - timestamp) / 1000
+            );
+
+            const online = age <= ONLINE_SECONDS;
+
+            if (online) active++;
+
+
+            const position = [lat, lng];
+
+            bounds.push(position);
+
+
+            // GPS ACCURACY
+
+            const accuracy = Number(gps.accuracy);
+
+
+            // GOOGLE MAPS LINK
+
+            const googleMapsUrl =
+                'https://www.google.com/maps?q=' +
+                encodeURIComponent(lat + ',' + lng);
+
+
+            // ==================================================
+            // BUS POPUP
+            // ==================================================
+
+            const popup = `
+
+                <div>
+
+                    <b>🚌 ${esc(bus.bus_number)}</b>
+
+                    <br>
+
+                    Name: ${esc(bus.bus_name || '—')}
+
+                    <br>
+
+                    Status:
+                    ${online ? '🟢 ACTIVE' : '🔴 OFFLINE'}
+
+                    <br>
+
+                    Latitude:
+                    ${lat.toFixed(6)}
+
+                    <br>
+
+                    Longitude:
+                    ${lng.toFixed(6)}
+
+                    <br>
+
+                    <a
+                        class="google-map-link"
+                        href="${googleMapsUrl}"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                    >
+                        📍 Open in Google Maps ↗
+                    </a>
+
+                    <br>
+
+                    Accuracy:
+                    ${
+                        Number.isFinite(accuracy) && accuracy >= 0
+                        ? accuracy.toFixed(1) + ' m'
+                        : '—'
+                    }
+
+                    <br>
+
+                    Last GPS:
+                    ${fmt(gps.recorded_at)}
+
+                    <br>
+
+                    GPS age:
+                    ${age.toFixed(1)} seconds
+
+                </div>
+
+            `;
+
+
+            // ==================================================
+            // CREATE OR UPDATE MARKER
+            // ==================================================
+
+            let marker = markers.get(bus.id);
+
+            if (!marker) {
+
+                marker = L.marker(position, {
+                    icon: busIcon(online)
+                }).addTo(map);
+
+                markers.set(bus.id, marker);
+
+            } else {
+
+                marker.setLatLng(position);
+
+                marker.setIcon(busIcon(online));
+
+            }
+
+            marker.bindPopup(popup);
+
+
+            // ==================================================
+            // GPS ACCURACY CIRCLE
+            // ==================================================
+
+            if (
+                Number.isFinite(accuracy) &&
+                accuracy >= 0
+            ) {
+
+                let circle = circles.get(bus.id);
+
+                if (!circle) {
+
+                    circle = L.circle(position, {
+
+                        radius: accuracy,
+
+                        color: online
+                            ? '#16a34a'
+                            : '#64748b',
+
+                        fillOpacity: 0.12
+
+                    }).addTo(map);
+
+                    circles.set(bus.id, circle);
+
+                } else {
+
+                    circle.setLatLng(position);
+
+                    circle.setRadius(accuracy);
+
+                    circle.setStyle({
+
+                        color: online
+                            ? '#16a34a'
+                            : '#64748b'
+
+                    });
+
+                }
+
+            } else if (circles.has(bus.id)) {
+
+                map.removeLayer(circles.get(bus.id));
+
+                circles.delete(bus.id);
+
+            }
+
+        }
+
+
+        // ==================================================
+        // REMOVE UNREGISTERED BUS MARKERS
+        // ==================================================
+
+        for (const [id, marker] of markers) {
+
+            if (!registered.has(id)) {
+
+                map.removeLayer(marker);
+
+                markers.delete(id);
+
+            }
+
+        }
+
+        for (const [id, circle] of circles) {
+
+            if (!registered.has(id)) {
+
+                map.removeLayer(circle);
+
+                circles.delete(id);
+
+            }
+
+        }
+
+
+        // ==================================================
+        // UPDATE STATISTICS
+        // ==================================================
+
+        document.getElementById('totalBuses').textContent =
+            buses.length;
+
+        document.getElementById('activeBuses').textContent =
+            active;
+
+        document.getElementById('offlineBuses').textContent =
+            buses.length - active;
+
+        document.getElementById('gpsBuses').textContent =
+            withGps;
+
+
+        // ==================================================
+        // STATUS
+        // ==================================================
+
+        const status =
+            document.getElementById('gpsStatus');
+
+        status.textContent =
+            `${active} ACTIVE | ${buses.length} REGISTERED | ${withGps} WITH GPS`;
+
+        status.className =
+            'status-box ' + (active ? 'online' : 'offline');
+
+
+        // ==================================================
+        // INITIAL MAP ZOOM
+        // ==================================================
+
+        if (firstLoad && bounds.length) {
+
+            map.fitBounds(bounds, {
+                padding: [40, 40],
+                maxZoom: 17
+            });
+
+            firstLoad = false;
+
+        }
+
+    } catch (error) {
+
+        console.error('Bus GPS error:', error);
+
+        document.getElementById('gpsStatus').textContent =
+            'GPS loading error: ' + error.message;
+
+    } finally {
+
+        loading = false;
+
+    }
+
+}
+
+
+// ==================================================
+// INITIAL LOAD
+// ==================================================
+
+refreshBusMap();
+
+
+// ==================================================
+// AUTO REFRESH EVERY 5 SECONDS
+// ==================================================
+
+setInterval(refreshBusMap, 5000);
+
+
+// ==================================================
+// MAP SIZE FIX
+// ==================================================
+
+setTimeout(() => {
+    map.invalidateSize();
+}, 300);
+
+</script>
+
+</body>
+</html>

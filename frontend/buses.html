@@ -1,0 +1,388 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>AI Smart Bus | Bus Monitoring</title>
+
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+<div class="app">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+
+        <div class="brand">
+            <div class="brand-icon">🚌</div>
+            AI Smart Bus
+        </div>
+
+        <nav class="nav">
+
+            <a data-page="dashboard" href="index.html">
+                📊 Dashboard
+            </a>
+
+            <a data-page="incidents" href="incidents.html">
+                🚨 Incidents
+            </a>
+
+            <a data-page="bus-gps" href="live_bus_gps.html">
+                🚌 Live Bus GPS
+            </a>
+
+            <a data-page="incident-locations" href="incident_locations.html">
+                📍 Incident Locations
+            </a>
+
+            <a data-page="buses" href="buses.html">
+                🚌 Bus Monitoring
+            </a>
+
+            <a data-page="reports" href="reports.html">
+                📈 Reports
+            </a>
+
+        </nav>
+
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main">
+
+        <div class="top">
+
+            <div>
+                <h1>Bus Monitoring</h1>
+
+                <div class="muted">
+                    Real-time GPS-based fleet monitoring
+                </div>
+            </div>
+
+            <button class="btn secondary" onclick="loadBuses()">
+                ↻ Refresh
+            </button>
+
+        </div>
+
+        <!-- STATISTICS -->
+        <div class="cards">
+
+            <div class="card">
+                <div class="stat-label">Active Buses</div>
+                <div id="active" class="stat">0</div>
+            </div>
+
+            <div class="card">
+                <div class="stat-label">Total Registered</div>
+                <div id="total" class="stat">0</div>
+            </div>
+
+            <div class="card">
+                <div class="stat-label">Offline</div>
+                <div id="offline" class="stat">0</div>
+            </div>
+
+            <div class="card">
+                <div class="stat-label">Update Interval</div>
+                <div class="stat" style="font-size:18px">
+                    5 seconds
+                </div>
+            </div>
+
+        </div>
+
+        <!-- BUS TABLE -->
+        <div class="card" style="margin-top:18px">
+
+            <div class="section-title">
+                <h2>Registered Bus Fleet</h2>
+
+                <a class="btn secondary" href="live_bus_gps.html">
+                    🗺️ View Live GPS
+                </a>
+            </div>
+
+            <div id="table" class="table-wrap">
+                Loading buses...
+            </div>
+
+        </div>
+
+    </main>
+
+</div>
+
+<!-- APPLICATION CONFIGURATION -->
+<script src="app.js?v=20261130-1010"></script>
+
+<script>
+
+// ==================================================
+// NAVIGATION
+// ==================================================
+
+nav('buses');
+
+
+// ==================================================
+// BUS MONITORING
+// ==================================================
+
+let busLoading = false;
+
+async function loadBuses() {
+
+    if (busLoading) return;
+
+    busLoading = true;
+
+    try {
+
+        // GET ALL REGISTERED BUSES FROM SUPABASE
+
+        const buses = await getRegisteredBuses();
+
+
+        // GET GPS RECORDS FROM SUPABASE
+
+        const locations = await getBusGpsLocations(5000);
+
+
+        // GET LATEST GPS RECORD FOR EACH BUS
+
+        const latestLocations = getLatestGpsByBus(locations);
+
+
+        const currentTime = Date.now();
+
+
+        // PREPARE BUS DATA
+
+        const busData = buses.map(bus => {
+
+            const gps = latestLocations.get(bus.id);
+
+            const lastSeen = gps
+                ? new Date(gps.recorded_at)
+                : null;
+
+            const age = lastSeen
+                ? (currentTime - lastSeen.getTime()) / 1000
+                : Infinity;
+
+            const active =
+                Number.isFinite(age) &&
+                age >= 0 &&
+                age <= 30;
+
+            return {
+
+                ...bus,
+
+                gps,
+
+                lastSeen,
+
+                status: active
+                    ? 'ACTIVE'
+                    : 'OFFLINE'
+
+            };
+
+        });
+
+
+        // ==================================================
+        // STATISTICS
+        // ==================================================
+
+        const activeCount = busData.filter(
+            bus => bus.status === 'ACTIVE'
+        ).length;
+
+        const offlineCount =
+            busData.length - activeCount;
+
+
+        document.getElementById('active').textContent =
+            activeCount;
+
+        document.getElementById('total').textContent =
+            busData.length;
+
+        document.getElementById('offline').textContent =
+            offlineCount;
+
+
+        // ==================================================
+        // BUS TABLE
+        // ==================================================
+
+        document.getElementById('table').innerHTML =
+
+            busData.length
+
+            ? `
+
+                <table class="table">
+
+                    <thead>
+
+                        <tr>
+                            <th>Bus Number</th>
+                            <th>Bus Name</th>
+                            <th>Status</th>
+                            <th>Current Location</th>
+                            <th>Accuracy</th>
+                            <th>Last Update</th>
+                        </tr>
+
+                    </thead>
+
+                    <tbody>
+
+                        ${busData.map(bus => `
+
+                            <tr>
+
+                                <td>
+                                    <b>
+                                        🚌 ${esc(bus.bus_number)}
+                                    </b>
+                                </td>
+
+                                <td>
+                                    ${esc(bus.bus_name || '—')}
+                                </td>
+
+                                <td>
+
+                                    <span class="pill ${
+                                        bus.status.toLowerCase()
+                                    }">
+
+                                        ${bus.status}
+
+                                    </span>
+
+                                </td>
+
+                                <td>
+
+                                    ${
+                                        bus.gps
+
+                                        ? `
+
+                                            ${Number(bus.gps.latitude).toFixed(6)},
+                                            ${Number(bus.gps.longitude).toFixed(6)}
+
+                                            <br>
+
+                                            <a
+                                                href="https://www.google.com/maps?q=${encodeURIComponent(bus.gps.latitude + ',' + bus.gps.longitude)}"
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                            >
+                                                Open map ↗
+                                            </a>
+
+                                        `
+
+                                        : 'No GPS received'
+
+                                    }
+
+                                </td>
+
+                                <td>
+
+                                    ${
+                                        bus.gps?.accuracy != null &&
+                                        Number.isFinite(Number(bus.gps.accuracy))
+
+                                        ? Number(bus.gps.accuracy).toFixed(1) + ' m'
+
+                                        : '—'
+                                    }
+
+                                </td>
+
+                                <td>
+
+                                    ${
+                                        bus.lastSeen &&
+                                        !Number.isNaN(bus.lastSeen.getTime())
+
+                                        ? fmt(bus.lastSeen)
+
+                                        : '—'
+                                    }
+
+                                </td>
+
+                            </tr>
+
+                        `).join('')}
+
+                    </tbody>
+
+                </table>
+
+            `
+
+            : '<div class="empty">No registered buses found.</div>';
+
+
+    }
+
+    catch (error) {
+
+        console.error(
+            'Bus monitoring error:',
+            error
+        );
+
+        document.getElementById('table').innerHTML = `
+
+            <div class="empty">
+                Bus monitoring error: ${esc(error.message)}
+            </div>
+
+        `;
+
+    }
+
+    finally {
+
+        busLoading = false;
+
+    }
+
+}
+
+
+// ==================================================
+// INITIAL LOAD
+// ==================================================
+
+loadBuses();
+
+
+// ==================================================
+// AUTO REFRESH EVERY 5 SECONDS
+// ==================================================
+
+setInterval(loadBuses, 5000);
+
+</script>
+
+</body>
+</html>

@@ -1,0 +1,157 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1.0">
+
+    <title>AI Smart Bus | Evidence Photo</title>
+
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+<div class="app">
+
+    <!-- SIDEBAR -->
+
+    <aside class="sidebar">
+
+        <div class="brand">
+            <div class="brand-icon">🚌</div>
+            AI Smart Bus
+        </div>
+
+        <nav class="nav">
+
+            <a data-page="dashboard" href="index.html">
+                📊 Dashboard
+            </a>
+
+            <a data-page="incidents" href="incidents.html">
+                🚨 Incidents
+            </a>
+
+            <a data-page="bus-gps" href="live_bus_gps.html">
+                🚌 Live Bus GPS
+            </a>
+
+            <a data-page="incident-locations" href="incident_locations.html">
+                📍 Incident Locations
+            </a>
+
+            <a data-page="buses" href="buses.html">
+                🚌 Bus Monitoring
+            </a>
+
+            <a data-page="reports" href="reports.html">
+                📈 Reports
+            </a>
+
+        </nav>
+
+    </aside>
+
+
+    <!-- MAIN CONTENT -->
+
+    <main class="main">
+
+        <div class="top">
+
+            <div>
+                <h1>Detection Evidence</h1>
+                <div class="muted" id="meta"></div>
+            </div>
+
+            <a class="btn secondary" href="incidents.html">
+                ← Back to incidents
+            </a>
+
+        </div>
+
+
+        <!-- EVIDENCE PHOTO -->
+
+        <div class="card" style="text-align:center">
+
+            <img
+                id="photo"
+                class="photo-large"
+                alt="Detection evidence"
+            >
+
+            <div class="footer-note">
+                This is the evidence frame captured by the bus camera
+                when the AI detection was triggered.
+            </div>
+
+        </div>
+
+    </main>
+
+</div>
+
+
+<!-- PHOTO LOADING -->
+
+<script>
+
+const params = new URLSearchParams(location.search);
+
+const src = params.get('src');
+
+const type = params.get('type') || 'Detection';
+
+const id = params.get('id') || '';
+
+const photo = document.getElementById('photo');
+
+const meta = document.getElementById('meta');
+
+
+// ==================================================
+// PAGE TITLE
+// ==================================================
+
+document.title = 'AI Smart Bus | ' + type;
+
+
+// ==================================================
+// EVIDENCE INFORMATION
+// ==================================================
+
+meta.textContent =
+    (id ? 'Incident #' + id + ' · ' : '') + type;
+
+
+// ==================================================
+// LOAD EVIDENCE PHOTO
+// ==================================================
+
+if (src) {
+
+    photo.src = src;
+
+} else {
+
+    meta.textContent += ' · No image source provided';
+
+}
+
+
+// ==================================================
+// IMAGE ERROR HANDLING
+// ==================================================
+
+photo.onerror = function() {
+
+    meta.textContent += ' · Image unavailable';
+
+};
+
+</script>
+
+</body>
+</html>

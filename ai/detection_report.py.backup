@@ -1,0 +1,50 @@
+from datetime import datetime
+import uuid
+
+
+class DetectionReport:
+
+    def __init__(self):
+        pass
+
+    def create_report(
+        self,
+        latitude,
+        longitude,
+        image_path=None,
+        confidence=0.0,
+        detection_type="Garbage",
+        image_hash=None
+    ):
+        """Create a structured AI garbage detection report."""
+
+        report = {
+            "id": f"REPORT-{uuid.uuid4().hex[:8].upper()}",
+            "detection_type": detection_type,
+            "latitude": latitude,
+            "longitude": longitude,
+            "confidence": round(float(confidence), 4),
+            "image_path": image_path,
+            "image_hash": image_hash,
+            "status": "PENDING",
+            "created_at": datetime.utcnow().isoformat() + "Z"
+        }
+
+        return report
+
+
+if __name__ == "__main__":
+
+    detector = DetectionReport()
+
+    report = detector.create_report(
+        latitude=23.831273,
+        longitude=91.287034,
+        image_path="test.jpg",
+        confidence=0.95,
+        detection_type="Garbage",
+        image_hash="abcd1234"
+    )
+
+    print("Detection report created successfully:")
+    print(report)

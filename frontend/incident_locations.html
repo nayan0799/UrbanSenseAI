@@ -1,0 +1,232 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Smart Bus | Incident Locations</title>
+
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+    <style>
+        #incidentMap {
+            height: 650px;
+            width: 100%;
+            border-radius: 12px;
+        }
+
+        .status-box {
+            padding: 14px;
+            background: #f1f5f9;
+            border-radius: 10px;
+            margin-bottom: 14px;
+            font-weight: 600;
+        }
+
+        .incident-marker {
+            background: #dc2626;
+            color: white;
+            border: 2px solid white;
+            border-radius: 50%;
+            width: 36px;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            box-shadow: 0 2px 8px #777;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="app">
+
+    <aside class="sidebar">
+        <div class="brand">
+            <div class="brand-icon">🚌</div>
+            AI Smart Bus
+        </div>
+
+        <nav class="nav">
+            <a data-page="dashboard" href="index.html">📊 Dashboard</a>
+            <a data-page="incidents" href="incidents.html">🚨 Incidents</a>
+            <a data-page="bus-gps" href="live_bus_gps.html">🚌 Live Bus GPS</a>
+            <a data-page="incident-locations" href="incident_locations.html">📍 Incident Locations</a>
+            <a data-page="buses" href="buses.html">🚌 Bus Monitoring</a>
+            <a data-page="reports" href="reports.html">📈 Reports</a>
+        </nav>
+    </aside>
+
+    <main class="main">
+
+        <div class="top">
+            <div>
+                <h1>Incident Locations</h1>
+                <div class="muted">
+                    Geographic locations of AI-detected incidents
+                </div>
+            </div>
+
+            <button class="btn secondary" onclick="refreshIncidentMap()">
+                ↻ Refresh
+            </button>
+        </div>
+
+        <section class="cards">
+            <div class="card">
+                <div class="stat-label">Total Incidents</div>
+                <div class="stat" id="totalIncidents">0</div>
+            </div>
+
+            <div class="card">
+                <div class="stat-label">Mapped Incidents</div>
+                <div class="stat" id="mappedIncidents">0</div>
+            </div>
+        </section>
+
+        <section class="card">
+            <div id="incidentStatus" class="status-box">
+                Loading incident locations...
+            </div>
+
+            <div id="incidentMap"></div>
+        </section>
+
+    </main>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="app.js?v=20261130-2"></script>
+
+<script>
+nav('incident-locations');
+
+const map = L.map('incidentMap').setView(
+    [23.8302, 91.2686],
+    14
+);
+
+const streetLayer = L.tileLayer(
+    'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    { attribution: '© OpenStreetMap' }
+).addTo(map);
+
+const satelliteLayer = L.tileLayer(
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    { attribution: 'Imagery © Esri' }
+);
+
+L.control.layers({
+    "Street Map": streetLayer,
+    "Satellite": satelliteLayer
+}).addTo(map);
+
+const incidentLayer = L.layerGroup().addTo(map);
+
+let loading = false;
+let firstLoad = true;
+
+function incidentIcon() {
+    return L.divIcon({
+        className: '',
+        html: '<div class="incident-marker">⚠️</div>',
+        iconSize: [36, 36],
+        iconAnchor: [18, 18]
+    });
+}
+
+async function refreshIncidentMap() {
+    if (loading) return;
+    loading = true;
+
+    try {
+        const incidents = await api('/incidents');
+
+        incidentLayer.clearLayers();
+
+        const bounds = [];
+        let mapped = 0;
+
+        for (const incident of incidents) {
+            if (
+                incident.latitude == null ||
+                incident.longitude == null
+            ) continue;
+
+            const lat = Number(incident.latitude);
+            const lng = Number(incident.longitude);
+
+            if (
+                !Number.isFinite(lat) ||
+                !Number.isFinite(lng) ||
+                lat < -90 || lat > 90 ||
+                lng < -180 || lng > 180
+            ) continue;
+
+            mapped++;
+
+            const position = [lat, lng];
+            bounds.push(position);
+
+            const confidence =
+                incident.confidence == null
+                    ? '—'
+                    : (Number(incident.confidence) * 100).toFixed(1) + '%';
+
+            L.marker(position, {
+                icon: incidentIcon()
+            })
+            .addTo(incidentLayer)
+            .bindPopup(`
+                <b>🚨 ${esc(typeLabel(incident.type))}</b><br>
+                Incident ID: ${esc(incident.id)}<br>
+                Bus: ${esc(incident.bus_id || '—')}<br>
+                Confidence: ${esc(confidence)}<br>
+                Status: ${esc(incident.status || '—')}<br>
+                Latitude: ${lat.toFixed(6)}<br>
+                Longitude: ${lng.toFixed(6)}<br>
+                Time: ${esc(fmt(incident.time))}<br>
+                <a href="incidents.html">View incidents</a>
+            `);
+        }
+
+        document.getElementById('totalIncidents').textContent =
+            incidents.length;
+
+        document.getElementById('mappedIncidents').textContent =
+            mapped;
+
+        document.getElementById('incidentStatus').textContent =
+            `${mapped} INCIDENT LOCATIONS | ${incidents.length} TOTAL INCIDENTS`;
+
+        if (firstLoad && bounds.length) {
+            map.fitBounds(bounds, {
+                padding: [40, 40],
+                maxZoom: 16
+            });
+
+            firstLoad = false;
+        }
+
+    } catch (error) {
+        console.error('Incident map error:', error);
+
+        document.getElementById('incidentStatus').textContent =
+            'Incident loading error: ' + error.message;
+
+    } finally {
+        loading = false;
+    }
+}
+
+refreshIncidentMap();
+setInterval(refreshIncidentMap, 10000);
+
+setTimeout(() => map.invalidateSize(), 300);
+</script>
+
+</body>
+</html>

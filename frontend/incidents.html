@@ -1,0 +1,541 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>AI Smart Bus | Incidents</title>
+
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+<div class="app">
+
+    <!-- SIDEBAR -->
+
+    <aside class="sidebar">
+
+        <div class="brand">
+            <div class="brand-icon">🚌</div>
+            AI Smart Bus
+        </div>
+
+        <nav class="nav">
+
+            <a data-page="dashboard" href="index.html">
+                📊 Dashboard
+            </a>
+
+            <a data-page="incidents" href="incidents.html">
+                🚨 Incidents
+            </a>
+
+            <a data-page="bus-gps" href="live_bus_gps.html">
+                🚌 Live Bus GPS
+            </a>
+
+            <a data-page="incident-locations" href="incident_locations.html">
+                📍 Incident Locations
+            </a>
+
+            <a data-page="buses" href="buses.html">
+                🚌 Bus Monitoring
+            </a>
+
+            <a data-page="reports" href="reports.html">
+                📈 Reports
+            </a>
+
+        </nav>
+
+    </aside>
+
+
+    <!-- MAIN CONTENT -->
+
+    <main class="main">
+
+        <!-- HEADER -->
+
+        <div class="top">
+
+            <div>
+                <h1>Incident Reports</h1>
+
+                <div class="muted">
+                    Evidence, GPS, confidence, bus and resolution status
+                </div>
+            </div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+
+                <a
+                    class="btn secondary"
+                    href="incident_locations.html"
+                >
+                    📍 View Incident Map
+                </a>
+
+                <button
+                    class="btn secondary"
+                    onclick="load()"
+                >
+                    ↻ Refresh
+                </button>
+
+            </div>
+
+        </div>
+
+
+        <!-- INCIDENT TABLE -->
+
+        <div class="card">
+
+            <!-- FILTERS -->
+
+            <div class="filters">
+
+                <input
+                    id="search"
+                    class="input"
+                    placeholder="Search type, bus, location..."
+                    oninput="render()"
+                >
+
+                <select
+                    id="type"
+                    class="select"
+                    onchange="render()"
+                >
+                    <option>All</option>
+                    <option>garbage</option>
+                    <option>pothole</option>
+                    <option>road_damage</option>
+                    <option>laptop</option>
+                    <option>person</option>
+                </select>
+
+                <select
+                    id="status"
+                    class="select"
+                    onchange="render()"
+                >
+                    <option>All</option>
+                    <option>Pending</option>
+                    <option>Resolved</option>
+                </select>
+
+            </div>
+
+
+            <!-- TABLE -->
+
+            <div id="table" class="table-wrap">
+                Loading incidents...
+            </div>
+
+        </div>
+
+    </main>
+
+</div>
+
+
+<!-- APPLICATION CONFIGURATION -->
+
+<script src="app.js?v=20261130-1011"></script>
+
+
+<script>
+
+// ==================================================
+// NAVIGATION
+// ==================================================
+
+nav('incidents');
+
+
+// ==================================================
+// INCIDENT DATA
+// ==================================================
+
+let data = [];
+
+let loading = false;
+
+
+// ==================================================
+// LOAD INCIDENTS
+// ==================================================
+
+async function load() {
+
+    if (loading) return;
+
+    loading = true;
+
+    try {
+
+        data = await api('/incidents');
+
+        render();
+
+    }
+
+    catch (error) {
+
+        console.error(
+            'Incident loading error:',
+            error
+        );
+
+        document.getElementById('table').innerHTML = `
+
+            <div class="empty">
+                Failed to load incidents: ${esc(error.message)}
+            </div>
+
+        `;
+
+    }
+
+    finally {
+
+        loading = false;
+
+    }
+
+}
+
+
+// ==================================================
+// FILTER AND RENDER INCIDENTS
+// ==================================================
+
+function render() {
+
+    const q = document
+        .getElementById('search')
+        .value
+        .toLowerCase();
+
+    const t = document
+        .getElementById('type')
+        .value
+        .toLowerCase();
+
+    const s = document
+        .getElementById('status')
+        .value
+        .toLowerCase();
+
+
+    const filtered = data.filter(incident => {
+
+        const incidentType = String(
+            incident.type || ''
+        ).toLowerCase();
+
+        const incidentStatus = String(
+            incident.status || ''
+        ).toLowerCase();
+
+        const matchesType =
+            t === 'all' ||
+            incidentType === t;
+
+        const matchesStatus =
+            s === 'all' ||
+            incidentStatus === s;
+
+        const matchesSearch =
+            JSON.stringify(incident)
+                .toLowerCase()
+                .includes(q);
+
+        return (
+            matchesType &&
+            matchesStatus &&
+            matchesSearch
+        );
+
+    });
+
+
+    // ==================================================
+    // EMPTY STATE
+    // ==================================================
+
+    if (!filtered.length) {
+
+        document.getElementById('table').innerHTML = `
+            <div class="empty">
+                No matching incidents.
+            </div>
+        `;
+
+        return;
+
+    }
+
+
+    // ==================================================
+    // INCIDENT TABLE
+    // ==================================================
+
+    document.getElementById('table').innerHTML = `
+
+        <table class="table">
+
+            <thead>
+
+                <tr>
+                    <th>ID</th>
+                    <th>Evidence</th>
+                    <th>Type</th>
+                    <th>Bus ID</th>
+                    <th>GPS Location</th>
+                    <th>Confidence</th>
+                    <th>Date / Time</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+
+            </thead>
+
+            <tbody>
+
+                ${filtered.map(incident => {
+
+                    const latitude =
+                        Number(incident.latitude);
+
+                    const longitude =
+                        Number(incident.longitude);
+
+                    const hasLocation =
+                        incident.latitude != null &&
+                        incident.longitude != null &&
+                        Number.isFinite(latitude) &&
+                        Number.isFinite(longitude);
+
+                    const confidence =
+                        incident.confidence == null
+                            ? '—'
+                            : (
+                                Number(incident.confidence) * 100
+                              ).toFixed(1) + '%';
+
+                    const resolved =
+                        String(incident.status || '')
+                            .toLowerCase() === 'resolved';
+
+                    return `
+
+                        <tr>
+
+                            <td>
+                                #${esc(incident.id)}
+                            </td>
+
+                            <td>
+                                ${photoLink(
+                                    incident.photo,
+                                    incident.type,
+                                    incident.id
+                                )}
+                            </td>
+
+                            <td>
+                                <b>
+                                    ${esc(typeLabel(incident.type))}
+                                </b>
+                            </td>
+
+                            <td>
+                                ${esc(incident.bus_id || '—')}
+                            </td>
+
+                            <td>
+
+                                ${
+                                    hasLocation
+
+                                    ? `
+
+                                        ${latitude.toFixed(6)},
+                                        ${longitude.toFixed(6)}
+
+                                        <br>
+
+                                        <a
+                                            href="https://www.google.com/maps?q=${latitude},${longitude}"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                        >
+                                            Open location ↗
+                                        </a>
+
+                                    `
+
+                                    : 'Unavailable'
+                                }
+
+                            </td>
+
+                            <td>
+                                ${esc(confidence)}
+                            </td>
+
+                            <td>
+                                ${esc(fmt(incident.time))}
+                            </td>
+
+                            <td>
+
+                                <span class="pill ${
+                                    resolved
+                                        ? 'resolved'
+                                        : 'open'
+                                }">
+
+                                    ${esc(incident.status || 'Pending')}
+
+                                </span>
+
+                            </td>
+
+                            <td>
+
+                                ${
+                                    !resolved
+
+                                    ? `
+
+                                        <button
+                                            class="btn"
+                                            onclick="resolve(${JSON.stringify(incident.id)})"
+                                        >
+                                            Resolve
+                                        </button>
+
+                                    `
+
+                                    : ''
+                                }
+
+                                <button
+                                    class="btn danger"
+                                    onclick="del(${JSON.stringify(incident.id)})"
+                                >
+                                    Delete
+                                </button>
+
+                            </td>
+
+                        </tr>
+
+                    `;
+
+                }).join('')}
+
+            </tbody>
+
+        </table>
+
+    `;
+
+}
+
+
+// ==================================================
+// RESOLVE INCIDENT
+// ==================================================
+
+async function resolve(id) {
+
+    if (!confirm('Mark this incident as resolved?')) {
+        return;
+    }
+
+    try {
+
+        await api(
+            `/incidents/${encodeURIComponent(id)}/resolve`,
+            {
+                method: 'PUT'
+            }
+        );
+
+        await load();
+
+    }
+
+    catch (error) {
+
+        alert(
+            'Failed to resolve incident: ' + error.message
+        );
+
+    }
+
+}
+
+
+// ==================================================
+// DELETE INCIDENT
+// ==================================================
+
+async function del(id) {
+
+    if (!confirm(
+        'Delete this incident and its evidence photo?'
+    )) {
+        return;
+    }
+
+    try {
+
+        await api(
+            `/incidents/${encodeURIComponent(id)}`,
+            {
+                method: 'DELETE'
+            }
+        );
+
+        await load();
+
+    }
+
+    catch (error) {
+
+        alert(
+            'Failed to delete incident: ' + error.message
+        );
+
+    }
+
+}
+
+
+// ==================================================
+// INITIAL LOAD
+// ==================================================
+
+load();
+
+
+// ==================================================
+// AUTOMATIC REFRESH EVERY 5 SECONDS
+// ==================================================
+
+setInterval(load, 5000);
+
+</script>
+
+</body>
+</html>

@@ -1,0 +1,199 @@
+
+import os
+import time
+import io
+from datetime import datetime, timezone
+from pathlib import Path
+
+import cv2
+import requests
+from ultralytics import YOLO
+
+from ai.gps.gps import GPS
+
+ROOT = Path(__file__).resolve().parents[2]
+
+MODEL_PATH = ROOT / "models" / "yolo11n.pt"
+
+# CHANGE THIS to your phone's actual IP Webcam video URL
+CAMERA_URL = os.getenv(
+    "SMARTBUS_CAMERA_URL",
+    "http://192.168.29.195:8080/video"
+)
+
+BACKEND_URL = os.getenv(
+    "SMARTBUS_BACKEND_URL",
+    "http://127.0.0.1:8000"
+)
+
+CONFIDENCE_THRESHOLD = 0.50
+COOLDOWN_SECONDS = 5
+BUS_ID = "BUS-001"
+
+def main():
+    print("Loading YOLO model...")
+    model = YOLO(str(MODEL_PATH))
+
+    print("Connecting GPS...")
+    gps = GPS(mode=os.getenv("SMARTBUS_GPS_MODE", "mock"))
+
+    print("Connecting to mobile IP camera...")
+    cap = cv2.VideoCapture(CAMERA_URL)
+
+    if not cap.isOpened():
+        gps.close()
+        raise SystemExit(
+            "ERROR: Cannot connect to mobile camera. Check IP and Wi-Fi."
+        )
+
+    print("Mobile camera connected!")
+    print("Person detection started.")
+    print("Press Q to stop.")
+
+    last_upload = 0
+
+    try:
+        while True:
+            success, frame = cap.read()
+
+            if not success:
+                print("Camera frame unavailable. Check phone connection.")
+                break
+
+            results = model(
+                frame,
+                conf=CONFIDENCE_THRESHOLD,
+                verbose=False
+            )
+
+            annotated_frame = results[0].plot()
+
+            persons = []
+
+            if results[0].boxes is not None:
+                for box in results[0].boxes:
+                    class_id = int(box.cls[0])
+
+                    if model.names[class_id] == "person":
+                        persons.append(float(box.conf[0]))
+
+            gps_data = gps.read()
+
+            latitude = gps_data.get("latitude")
+            longitude = gps_data.get("longitude")
+
+            if latitude is not None and longitude is not None:
+                gps_text = f"GPS: {latitude:.6f}, {longitude:.6f}"
+            else:
+                gps_text = "GPS: NO FIX"
+
+            now = time.time()
+
+            if persons:
+                best_confidence = max(persons)
+
+                cv2.putText(
+                    annotated_frame,
+                    "PERSON DETECTED",
+                    (20, 40),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    1,
+                    (0, 0, 255),
+                    2
+                )
+
+                if now - last_upload >= COOLDOWN_SECONDS:
+
+                    timestamp = datetime.now().strftime(
+                        "%Y%m%d_%H%M%S_%f"
+                    )
+
+                    filename = f"person_{timestamp}.jpg"
+
+                    success, encoded_image = cv2.imencode(
+                        ".jpg", frame
+                    )
+
+                    if success:
+                        try:
+                            image_bytes = io.BytesIO(
+                                encoded_image.tobytes()
+                            )
+
+                            response = requests.post(
+                                f"{BACKEND_URL}/incidents",
+                                data={
+                                    "type": "person",
+                                    "latitude": latitude,
+                                    "longitude": longitude,
+                                    "confidence": best_confidence,
+                                    "time": datetime.now(
+                                        timezone.utc
+                                    ).isoformat(),
+                                    "status": "Pending",
+                                    "bus_id": BUS_ID
+                                },
+                                files={
+                                    "photo": (
+                                        filename,
+                                        image_bytes,
+                                        "image/jpeg"
+                                    )
+                                },
+                                timeout=20
+                            )
+
+                            response.raise_for_status()
+
+                            result = response.json()
+
+                            print(
+                                "INCIDENT UPLOADED:",
+                                result
+                            )
+
+                            last_upload = now
+
+                        except requests.RequestException as error:
+                            print("Backend upload failed:", error)
+
+                    else:
+                        print("Could not encode evidence image.")
+
+            else:
+                cv2.putText(
+                    annotated_frame,
+                    "Scanning...",
+                    (20, 40),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    1,
+                    (0, 255, 0),
+                    2
+                )
+
+            cv2.putText(
+                annotated_frame,
+                gps_text,
+                (20, 80),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.65,
+                (255, 255, 0),
+                2
+            )
+
+            cv2.imshow(
+                "AI Smart Bus - Mobile IP Camera",
+                annotated_frame
+            )
+
+            if cv2.waitKey(1) & 0xFF == ord("q"):
+                break
+
+    finally:
+        cap.release()
+        gps.close()
+        cv2.destroyAllWindows()
+        print("Person detection stopped.")
+
+if __name__ == "__main__":
+    main()

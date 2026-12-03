@@ -1,0 +1,944 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Smart Bus | Live Maps</title>
+
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+    <style>
+        .map-status {
+            padding: 12px 16px;
+            margin-bottom: 12px;
+            border-radius: 10px;
+            background: #f1f5f9;
+            font-weight: 600;
+        }
+
+        .gps-live { color: #15803d; }
+        .gps-offline { color: #dc2626; }
+
+        .map-wrapper {
+            position: relative;
+            overflow: hidden;
+            border-radius: 14px;
+        }
+
+        .map-canvas {
+            width: 100%;
+            height: 560px;
+            z-index: 1;
+        }
+
+        .map-card { margin-bottom: 20px; }
+
+        .map-heading {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+        }
+
+        .map-heading h2 { margin: 0; }
+
+        .map-type-selector {
+            position: absolute;
+            z-index: 1000;
+            bottom: 18px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 8px;
+            padding: 8px;
+            background: white;
+            border-radius: 14px;
+            box-shadow: 0 3px 15px rgba(0,0,0,.25);
+        }
+
+        .map-type-option {
+            width: 100px;
+            border: 2px solid transparent;
+            background: white;
+            padding: 5px;
+            border-radius: 10px;
+            cursor: pointer;
+        }
+
+        .map-type-option.active {
+            border-color: #2563eb;
+            background: #eff6ff;
+        }
+
+        .map-preview {
+            height: 48px;
+            width: 100%;
+            border-radius: 7px;
+            margin-bottom: 5px;
+        }
+
+        .map-preview.street {
+            background:
+                linear-gradient(35deg, transparent 42%, #e4b86d 43%, #e4b86d 48%, transparent 49%),
+                #e8e6db;
+        }
+
+        .map-preview.satellite {
+            background:
+                radial-gradient(ellipse at 25% 30%, #718b53 0 18%, transparent 19%),
+                linear-gradient(135deg, #394b36, #78845a 45%, #354632);
+        }
+
+        .map-option-label {
+            font-size: 12px;
+            font-weight: 700;
+            color: #1e293b;
+            text-align: center;
+        }
+
+        .bus-marker {
+            background: #2563eb;
+            color: white;
+            border: 2px solid white;
+            border-radius: 50%;
+            width: 36px;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 19px;
+            box-shadow: 0 2px 8px rgba(0,0,0,.35);
+        }
+
+        .bus-marker.offline { background: #64748b; }
+
+        .incident-marker {
+            background: #dc2626;
+            color: white;
+            border: 2px solid white;
+            border-radius: 50%;
+            width: 34px;
+            height: 34px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 17px;
+            box-shadow: 0 2px 8px rgba(0,0,0,.35);
+        }
+
+        @media (max-width: 600px) {
+            .map-canvas { height: 480px; }
+            .map-type-selector {
+                bottom: 10px;
+                gap: 4px;
+                padding: 5px;
+            }
+            .map-type-option { width: 86px; }
+            .map-preview { height: 42px; }
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="app">
+
+    <aside class="sidebar">
+
+        <div class="brand">
+            <div class="brand-icon">🚌</div>
+            AI Smart Bus
+        </div>
+
+        <nav class="nav">
+            <a data-page="dashboard" href="index.html">📊 Dashboard</a>
+            <a data-page="incidents" href="incidents.html">🚨 Incidents</a>
+            <a data-page="map" href="map.html">🗺️ Live Map</a>
+            <a data-page="buses" href="buses.html">🚌 Bus Monitoring</a>
+            <a data-page="reports" href="reports.html">📈 Reports</a>
+        </nav>
+
+    </aside>
+
+    <main class="main">
+
+        <div class="top">
+            <div>
+                <h1>Live Maps</h1>
+                <div class="muted">
+                    Separate live tracking for buses and detected incidents
+                </div>
+            </div>
+        </div>
+
+        <!-- MAP 1: LIVE BUS GPS -->
+
+        <section class="card map-card">
+
+            <div class="map-heading">
+                <div>
+                    <h2>🚌 Live Bus GPS</h2>
+                    <div class="muted">
+                        Latest GPS position for each registered bus
+                    </div>
+                </div>
+
+                <button
+                    class="btn secondary"
+                    type="button"
+                    onclick="refreshBusMap()"
+                >
+                    ↻ Refresh buses
+                </button>
+            </div>
+
+            <div id="gpsStatus" class="map-status">
+                Connecting to Supabase GPS...
+            </div>
+
+            <div class="map-wrapper">
+
+                <div id="busMap" class="map-canvas"></div>
+
+                <div class="map-type-selector">
+
+                    <button
+                        id="busStreetButton"
+                        class="map-type-option active"
+                        type="button"
+                        onclick="selectMapType('bus','street')"
+                    >
+                        <div class="map-preview street"></div>
+                        <div class="map-option-label">🗺️ Map</div>
+                    </button>
+
+                    <button
+                        id="busSatelliteButton"
+                        class="map-type-option"
+                        type="button"
+                        onclick="selectMapType('bus','satellite')"
+                    >
+                        <div class="map-preview satellite"></div>
+                        <div class="map-option-label">🛰️ Satellite</div>
+                    </button>
+
+                </div>
+
+            </div>
+
+        </section>
+
+        <!-- MAP 2: INCIDENT LOCATIONS -->
+
+        <section class="card map-card">
+
+            <div class="map-heading">
+                <div>
+                    <h2>🚨 Incident Locations</h2>
+                    <div class="muted">
+                        Garbage, pothole, road damage and other detected incidents
+                    </div>
+                </div>
+
+                <button
+                    class="btn secondary"
+                    type="button"
+                    onclick="refreshIncidentMap()"
+                >
+                    ↻ Refresh incidents
+                </button>
+            </div>
+
+            <div id="incidentStatus" class="map-status">
+                Loading incident locations...
+            </div>
+
+            <div class="map-wrapper">
+
+                <div id="incidentMap" class="map-canvas"></div>
+
+                <div class="map-type-selector">
+
+                    <button
+                        id="incidentStreetButton"
+                        class="map-type-option active"
+                        type="button"
+                        onclick="selectMapType('incident','street')"
+                    >
+                        <div class="map-preview street"></div>
+                        <div class="map-option-label">🗺️ Map</div>
+                    </button>
+
+                    <button
+                        id="incidentSatelliteButton"
+                        class="map-type-option"
+                        type="button"
+                        onclick="selectMapType('incident','satellite')"
+                    >
+                        <div class="map-preview satellite"></div>
+                        <div class="map-option-label">🛰️ Satellite</div>
+                    </button>
+
+                </div>
+
+            </div>
+
+        </section>
+
+    </main>
+
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="app.js?v=20261130-1015"></script>
+
+<script>
+
+// ==================================================
+// NAVIGATION
+// ==================================================
+
+nav('map');
+
+// ==================================================
+// CONFIGURATION
+// ==================================================
+
+const DEFAULT_CENTER = [23.8302, 91.2686];
+
+const BUS_ONLINE_SECONDS = 30;
+
+const GPS_REFRESH_INTERVAL = 5000;
+
+const INCIDENT_REFRESH_INTERVAL = 10000;
+
+
+// ==================================================
+// CREATE TWO INDEPENDENT MAPS
+// ==================================================
+
+const busMap = L.map('busMap').setView(
+    DEFAULT_CENTER,
+    15
+);
+
+const incidentMap = L.map('incidentMap').setView(
+    DEFAULT_CENTER,
+    14
+);
+
+
+// ==================================================
+// MAP TILE LAYERS
+// ==================================================
+
+function makeBaseLayers() {
+
+    return {
+
+        street: L.tileLayer(
+            'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+            {
+                attribution: '© OpenStreetMap contributors',
+                maxZoom: 19
+            }
+        ),
+
+        satellite: L.tileLayer(
+            'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+            {
+                attribution: 'Imagery © Esri and its contributors',
+                maxZoom: 19
+            }
+        )
+
+    };
+
+}
+
+const busTiles = makeBaseLayers();
+
+const incidentTiles = makeBaseLayers();
+
+busTiles.street.addTo(busMap);
+
+incidentTiles.street.addTo(incidentMap);
+
+
+// ==================================================
+// MAP TYPE SWITCHING
+// ==================================================
+
+function selectMapType(mapName, type) {
+
+    const targetMap =
+        mapName === 'bus' ? busMap : incidentMap;
+
+    const layers =
+        mapName === 'bus' ? busTiles : incidentTiles;
+
+    const prefix =
+        mapName === 'bus' ? 'bus' : 'incident';
+
+    const other =
+        type === 'street' ? 'satellite' : 'street';
+
+    if (targetMap.hasLayer(layers[other])) {
+        targetMap.removeLayer(layers[other]);
+    }
+
+    if (!targetMap.hasLayer(layers[type])) {
+        layers[type].addTo(targetMap);
+    }
+
+    document.getElementById(prefix + 'StreetButton')
+        .classList.toggle('active', type === 'street');
+
+    document.getElementById(prefix + 'SatelliteButton')
+        .classList.toggle('active', type === 'satellite');
+
+}
+
+
+// ==================================================
+// MAP OVERLAY LAYERS
+// ==================================================
+
+const busLayer = L.layerGroup().addTo(busMap);
+
+const incidentLayer = L.layerGroup().addTo(incidentMap);
+
+const busMarkers = new Map();
+
+const accuracyCircles = new Map();
+
+let busRequestRunning = false;
+
+let incidentRequestRunning = false;
+
+let firstBusPositionShown = false;
+
+let firstIncidentPositionShown = false;
+
+
+// ==================================================
+// STATUS DISPLAY
+// ==================================================
+
+function setStatus(elementId, message, online) {
+
+    const element = document.getElementById(elementId);
+
+    element.textContent = message;
+
+    element.className = 'map-status ' +
+        (online ? 'gps-live' : 'gps-offline');
+
+}
+
+
+// ==================================================
+// BUS ICON
+// ==================================================
+
+function createBusIcon(online) {
+
+    return L.divIcon({
+
+        className: '',
+
+        html: `
+            <div class="bus-marker ${online ? '' : 'offline'}">
+                🚌
+            </div>
+        `,
+
+        iconSize: [36, 36],
+
+        iconAnchor: [18, 18],
+
+        popupAnchor: [0, -18]
+
+    });
+
+}
+
+
+// ==================================================
+// INCIDENT ICON
+// ==================================================
+
+function createIncidentIcon() {
+
+    return L.divIcon({
+
+        className: '',
+
+        html: '<div class="incident-marker">⚠️</div>',
+
+        iconSize: [34, 34],
+
+        iconAnchor: [17, 17],
+
+        popupAnchor: [0, -17]
+
+    });
+
+}
+
+
+// ==================================================
+// MAP 1: BUS GPS FROM SUPABASE
+// ==================================================
+
+async function refreshBusMap() {
+
+    if (busRequestRunning) return;
+
+    busRequestRunning = true;
+
+    try {
+
+        // Fetch registered buses and GPS records.
+
+        const [buses, locations] = await Promise.all([
+
+            window.getRegisteredBuses(),
+
+            window.getBusGpsLocations(5000)
+
+        ]);
+
+        // Get latest GPS for every bus UUID.
+
+        const latestGPS = window.getLatestGpsByBus(locations);
+
+        const registeredIds = new Set();
+
+        let onlineCount = 0;
+
+        let withGpsCount = 0;
+
+        const bounds = [];
+
+        buses.forEach(bus => {
+
+            const busId = bus.id;
+
+            registeredIds.add(busId);
+
+            const gps = latestGPS.get(busId);
+
+            // No GPS record for this bus.
+
+            if (!gps) {
+
+                if (busMarkers.has(busId)) {
+
+                    busLayer.removeLayer(
+                        busMarkers.get(busId)
+                    );
+
+                    busMarkers.delete(busId);
+
+                }
+
+                if (accuracyCircles.has(busId)) {
+
+                    busLayer.removeLayer(
+                        accuracyCircles.get(busId)
+                    );
+
+                    accuracyCircles.delete(busId);
+
+                }
+
+                return;
+
+            }
+
+            const latitude = Number(gps.latitude);
+
+            const longitude = Number(gps.longitude);
+
+            const accuracy = Number(gps.accuracy);
+
+            const recordedTime =
+                new Date(gps.recorded_at).getTime();
+
+            // Validate coordinates.
+
+            if (
+                !Number.isFinite(latitude) ||
+                !Number.isFinite(longitude) ||
+                latitude < -90 ||
+                latitude > 90 ||
+                longitude < -180 ||
+                longitude > 180 ||
+                !Number.isFinite(recordedTime)
+            ) {
+                return;
+            }
+
+            const gpsAge = Math.max(
+                0,
+                (Date.now() - recordedTime) / 1000
+            );
+
+            const isOnline =
+                gpsAge <= BUS_ONLINE_SECONDS;
+
+            if (isOnline) onlineCount++;
+
+            withGpsCount++;
+
+            const position = [
+                latitude,
+                longitude
+            ];
+
+            bounds.push(position);
+
+            const popup = `
+                <b>🚌 ${esc(bus.bus_number)}</b><br>
+                Bus name: ${esc(bus.bus_name || '—')}<br>
+                Status: ${isOnline ? '🟢 LIVE' : '🔴 OFFLINE'}<br>
+                Latitude: ${latitude.toFixed(6)}<br>
+                Longitude: ${longitude.toFixed(6)}<br>
+                Accuracy: ${
+                    Number.isFinite(accuracy)
+                        ? accuracy.toFixed(1) + ' metres'
+                        : '—'
+                }<br>
+                Last GPS: ${fmt(gps.recorded_at)}<br>
+                GPS age: ${gpsAge.toFixed(1)} seconds
+            `;
+
+            // Create or update bus marker.
+
+            let marker = busMarkers.get(busId);
+
+            if (!marker) {
+
+                marker = L.marker(position, {
+                    icon: createBusIcon(isOnline)
+                }).addTo(busLayer);
+
+                busMarkers.set(busId, marker);
+
+            } else {
+
+                marker.setLatLng(position);
+
+                marker.setIcon(createBusIcon(isOnline));
+
+            }
+
+            marker.bindPopup(popup);
+
+            // GPS accuracy circle.
+
+            if (
+                Number.isFinite(accuracy) &&
+                accuracy >= 0
+            ) {
+
+                let circle = accuracyCircles.get(busId);
+
+                if (!circle) {
+
+                    circle = L.circle(position, {
+
+                        radius: accuracy,
+
+                        color: isOnline
+                            ? '#16a34a'
+                            : '#64748b',
+
+                        fillColor: isOnline
+                            ? '#22c55e'
+                            : '#94a3b8',
+
+                        fillOpacity: 0.12
+
+                    }).addTo(busLayer);
+
+                    accuracyCircles.set(busId, circle);
+
+                } else {
+
+                    circle.setLatLng(position);
+
+                    circle.setRadius(accuracy);
+
+                    circle.setStyle({
+
+                        color: isOnline
+                            ? '#16a34a'
+                            : '#64748b',
+
+                        fillColor: isOnline
+                            ? '#22c55e'
+                            : '#94a3b8'
+
+                    });
+
+                }
+
+            } else if (accuracyCircles.has(busId)) {
+
+                busLayer.removeLayer(
+                    accuracyCircles.get(busId)
+                );
+
+                accuracyCircles.delete(busId);
+
+            }
+
+        });
+
+        // Remove markers for unregistered buses.
+
+        for (const [busId, marker] of busMarkers) {
+
+            if (!registeredIds.has(busId)) {
+
+                busLayer.removeLayer(marker);
+
+                busMarkers.delete(busId);
+
+            }
+
+        }
+
+        for (const [busId, circle] of accuracyCircles) {
+
+            if (!registeredIds.has(busId)) {
+
+                busLayer.removeLayer(circle);
+
+                accuracyCircles.delete(busId);
+
+            }
+
+        }
+
+        setStatus(
+            'gpsStatus',
+            `● ${onlineCount} LIVE | ${buses.length} REGISTERED | ${withGpsCount} WITH GPS`,
+            onlineCount > 0
+        );
+
+        // Center map on first available GPS locations.
+
+        if (!firstBusPositionShown && bounds.length) {
+
+            busMap.fitBounds(
+                bounds,
+                {
+                    padding: [40, 40],
+                    maxZoom: 16
+                }
+            );
+
+            firstBusPositionShown = true;
+
+        }
+
+    } catch (error) {
+
+        setStatus(
+            'gpsStatus',
+            `Bus GPS error: ${error.message}`,
+            false
+        );
+
+        console.error(
+            'Supabase bus map loading failed:',
+            error
+        );
+
+    } finally {
+
+        busRequestRunning = false;
+
+    }
+
+}
+
+
+// ==================================================
+// MAP 2: INCIDENT LOCATIONS FROM FASTAPI
+// ==================================================
+
+async function refreshIncidentMap() {
+
+    if (incidentRequestRunning) return;
+
+    incidentRequestRunning = true;
+
+    try {
+
+        const incidents = await api('/incidents');
+
+        incidentLayer.clearLayers();
+
+        const bounds = [];
+
+        let mappedCount = 0;
+
+        incidents.forEach(incident => {
+
+            if (
+                incident.latitude == null ||
+                incident.longitude == null
+            ) {
+                return;
+            }
+
+            const latitude = Number(incident.latitude);
+
+            const longitude = Number(incident.longitude);
+
+            if (
+                !Number.isFinite(latitude) ||
+                !Number.isFinite(longitude) ||
+                latitude < -90 ||
+                latitude > 90 ||
+                longitude < -180 ||
+                longitude > 180
+            ) {
+                return;
+            }
+
+            const position = [
+                latitude,
+                longitude
+            ];
+
+            bounds.push(position);
+
+            mappedCount++;
+
+            const confidence =
+                incident.confidence == null
+                    ? '—'
+                    : (
+                        Number(incident.confidence) * 100
+                    ).toFixed(1) + '%';
+
+            L.marker(position, {
+                icon: createIncidentIcon()
+            })
+
+            .addTo(incidentLayer)
+
+            .bindPopup(`
+                <b>🚨 ${esc(typeLabel(incident.type))}</b><br>
+                Incident ID: ${esc(incident.id)}<br>
+                Bus: ${esc(incident.bus_id || '—')}<br>
+                Confidence: ${esc(confidence)}<br>
+                Status: ${esc(incident.status || '—')}<br>
+                Latitude: ${latitude.toFixed(6)}<br>
+                Longitude: ${longitude.toFixed(6)}<br>
+                Time: ${esc(fmt(incident.time))}<br>
+                <a href="incidents.html">
+                    Open incident reports
+                </a>
+            `);
+
+        });
+
+        setStatus(
+            'incidentStatus',
+            `● ${mappedCount} INCIDENT LOCATIONS | ${incidents.length} TOTAL INCIDENTS`,
+            mappedCount > 0
+        );
+
+        // Center incident map on first available locations.
+
+        if (!firstIncidentPositionShown && bounds.length) {
+
+            incidentMap.fitBounds(
+                bounds,
+                {
+                    padding: [40, 40],
+                    maxZoom: 16
+                }
+            );
+
+            firstIncidentPositionShown = true;
+
+        }
+
+    } catch (error) {
+
+        setStatus(
+            'incidentStatus',
+            `Incident map error: ${error.message}`,
+            false
+        );
+
+        console.error(
+            'Incident map loading failed:',
+            error
+        );
+
+    } finally {
+
+        incidentRequestRunning = false;
+
+    }
+
+}
+
+
+// ==================================================
+// INITIAL LOAD
+// ==================================================
+
+refreshBusMap();
+
+refreshIncidentMap();
+
+
+// ==================================================
+// AUTOMATIC BUS GPS REFRESH - EVERY 5 SECONDS
+// ==================================================
+
+setInterval(
+    refreshBusMap,
+    GPS_REFRESH_INTERVAL
+);
+
+
+// ==================================================
+// AUTOMATIC INCIDENT REFRESH - EVERY 10 SECONDS
+// ==================================================
+
+setInterval(
+    refreshIncidentMap,
+    INCIDENT_REFRESH_INTERVAL
+);
+
+
+// ==================================================
+// LEAFLET MAP SIZE RECALCULATION
+// ==================================================
+
+setTimeout(() => {
+
+    busMap.invalidateSize();
+
+    incidentMap.invalidateSize();
+
+}, 250);
+
+</script>
+
+</body>
+</html>
