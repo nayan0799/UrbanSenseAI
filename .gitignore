@@ -5,3 +5,6 @@ __pycache__/
 runs/
 backend/detections/*
 !backend/detections/.gitkeep
+
+# Local AI training recovery checkpoints
+models/training_backup/
