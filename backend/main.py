@@ -1,6 +1,6 @@
-
 from datetime import datetime, timezone
 import json
+import os
 import sqlite3
 from pathlib import Path
 from typing import Optional
@@ -18,13 +18,21 @@ from ai.gps.gps_api import router as gps_router
 
 ROOT = Path(__file__).resolve().parent.parent
 
-DB = ROOT / "database" / "smartbus.db"
+# Vercel's deployment bundle is read-only. Use /tmp only for a
+# disposable Preview runtime; production data must move to persistent
+# storage before this deployment is used operationally.
+IS_VERCEL = os.getenv("VERCEL") == "1"
+DATA_ROOT = Path("/tmp/urbansense") if IS_VERCEL else ROOT
+
+DB = DATA_ROOT / "database" / "smartbus.db"
 WEB = ROOT / "frontend"
-DETECTIONS = ROOT / "backend" / "detections"
+DETECTIONS = DATA_ROOT / "backend" / "detections"
 
 DB.parent.mkdir(parents=True, exist_ok=True)
-WEB.mkdir(parents=True, exist_ok=True)
 DETECTIONS.mkdir(parents=True, exist_ok=True)
+
+if not WEB.is_dir():
+    raise RuntimeError(f"Frontend directory not found: {WEB}")
 
 
 # ============================================================
@@ -555,10 +563,7 @@ def add_event(e: dict):
             e.get("confidence"),
             e.get("latitude"),
             e.get("longitude"),
-            e.get(
-                "timestamp",
-                datetime.now(timezone.utc).isoformat()
-            ),
+            e.get("timestamp", datetime.now(timezone.utc).isoformat()),
             json.dumps(e.get("metadata", {}))
         ))
 
