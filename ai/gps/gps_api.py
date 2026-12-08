@@ -1,16 +1,22 @@
-
 from datetime import datetime
+import os
+import sqlite3
 import time
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from ai.gps import gps_manager
-import sqlite3
-from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DB = ROOT / "database" / "smartbus.db"
+
+# Match backend.main: local development uses the repository database;
+# Vercel Preview uses disposable /tmp storage because its bundle is read-only.
+DATA_ROOT = Path("/tmp/urbansense") if os.getenv("VERCEL") == "1" else ROOT
+DB = DATA_ROOT / "database" / "smartbus.db"
+DB.parent.mkdir(parents=True, exist_ok=True)
+
 
 def update_bus_heartbeat(reading):
     now = datetime.now().astimezone().isoformat()

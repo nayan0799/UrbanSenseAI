@@ -1,0 +1,24 @@
+# UrbanSense dashboard/API deployment allowlist for Vercel.
+# Ignore everything at the repository root first.
+/*
+
+# Keep the Vercel config and the complete static dashboard.
+!/.vercelignore
+!/pyproject.toml
+!/frontend/
+
+# Keep the FastAPI package, but only its runtime entrypoint.
+!/backend/
+/backend/*
+!/backend/__init__.py
+!/backend/main.py
+
+# Keep the ai package and only its GPS runtime module.
+!/ai/
+/ai/*
+!/ai/__init__.py
+!/ai/gps/
+/ai/gps/*
+!/ai/gps/__init__.py
+!/ai/gps/gps_api.py
+!/ai/gps/gps_manager.py
