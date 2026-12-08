@@ -395,6 +395,13 @@ def gps_worker():
 
 def connect_camera():
 
+    if not CAMERA_URL:
+        print(
+            "❌ SMARTBUS_CAMERA_URL is missing. "
+            "Set it in the project .env file."
+        )
+        return None
+
     print()
     print(
         "📱 Connecting to mobile camera..."
@@ -1240,6 +1247,17 @@ def draw_status(frame):
 # ============================================================
 
 def main():
+
+    if not CAMERA_URL:
+        raise SystemExit(
+            "SMARTBUS_CAMERA_URL is missing. "
+            "Copy .env.example to .env and configure the IP Webcam stream URL."
+        )
+
+    if not BUS_ID:
+        raise SystemExit(
+            "SMARTBUS_BUS_ID is missing. Configure the bus assigned to this phone."
+        )
 
     print()
     print("=" * 70)
