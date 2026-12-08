@@ -4,3 +4,4 @@ fastapi
 uvicorn[standard]
 requests
 pyserial
+python-dotenv
