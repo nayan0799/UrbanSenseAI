@@ -16,18 +16,26 @@
 # ============================================================
 
 import os
-
-# ============================================================
-# LOW LATENCY FFMPEG
-# ============================================================
-
-os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = (
-    "fflags;nobuffer|flags;low_delay"
-)
-
 import time
 import threading
 from datetime import datetime
+from pathlib import Path
+
+# Optional .env loader. Environment variables can also be supplied
+# directly by Windows PowerShell or the process manager.
+try:
+    from dotenv import load_dotenv
+except ImportError:
+    load_dotenv = None
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if load_dotenv:
+    load_dotenv(PROJECT_ROOT / ".env")
+
+# Low-latency FFmpeg options for IP Webcam streams.
+os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = (
+    "fflags;nobuffer|flags;low_delay"
+)
 
 import cv2
 import requests
@@ -38,46 +46,29 @@ from ultralytics import YOLO
 # PATH
 # ============================================================
 
-ROOT = os.path.dirname(
-    os.path.abspath(__file__)
-)
+ROOT = str(PROJECT_ROOT)
 
 # ============================================================
-# PHONE CAMERA
+# IP WEBCAM PRO CONFIGURATION
 # ============================================================
 
-PHONE_IP = "192.168.29.195"
-PHONE_PORT =8080
+# Set the reachable IP Webcam stream URL in the project .env.
+# For remote networks, use the phone's VPN address instead of
+# a temporary private mobile-data IP address.
+CAMERA_URL = os.getenv("SMARTBUS_CAMERA_URL", "").strip()
 
-CAMERA_URL = (
-    f"http://{PHONE_IP}:{PHONE_PORT}/video"
-)
+BACKEND_URL = os.getenv(
+    "SMARTBUS_BACKEND_URL",
+    "http://127.0.0.1:8000"
+).rstrip("/")
 
-# ============================================================
-# FASTAPI BACKEND
-# ============================================================
+BUS_ID = os.getenv("SMARTBUS_BUS_ID", "BUS-001").strip()
 
-BACKEND_URL = "http://127.0.0.1:8000"
-
-
-# ============================================================
-# BUS
-# ============================================================
-
-BUS_ID = "BUS-001"
-
-
-# ============================================================
-# MODEL
-# ============================================================
-
-MODEL_PATH = os.path.join(
-    ROOT,
-    "runs",
-    "detect",
-    "garbage50-2",
-    "weights",
-    "best.pt"
+# Existing tracked trained model. Override only when intentionally
+# selecting another location for this same trained model.
+MODEL_PATH = os.getenv(
+    "SMARTBUS_MODEL_PATH",
+    str(PROJECT_ROOT / "models" / "custom" / "best.pt")
 )
 
 
