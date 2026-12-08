@@ -8,6 +8,7 @@ from typing import Optional
 from fastapi import FastAPI, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from fastapi.responses import RedirectResponse
 
 from ai.gps.gps_api import router as gps_router
 
@@ -130,12 +131,8 @@ init_db()
 
 @app.get("/")
 def root():
-    return {
-        "status": "running",
-        "project": "AI Smart Bus",
-        "version": "3.0.0",
-        "gps_api": "connected"
-    }
+    # Open the admin login page automatically at the deployment's root URL.
+    return RedirectResponse(url="/login.html", status_code=302)
 
 
 @app.get("/health")
